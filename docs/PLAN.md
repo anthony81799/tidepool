@@ -33,6 +33,20 @@
 6. **12.0 client breaks** (release notes): `/emby/` and `/mediabrowser/` prefixes removed; legacy authorization off by default (use the `Authorization` header); `GET /QuickConnect/Initiate` removed (use POST); the same `GetItems` query can return different results than on 10.11; `GetArtists`/`GetAlbumArtists` obsolete; version strings no longer start with `10.`.
 7. **SDK version:** use `@jellyfin/sdk` 1.0.x, which its README maps to Jellyfin 12.x.
 
+## Build order (decided 2026-12-14)
+
+Phase numbers stay as they are, but the work happens in this order. The reasons are in `USE_CASE.md`.
+
+1. Two short experiments, because either can change the architecture: Tauri on the Linux desktop playing a 4K HEVC remux and an ASS episode, and a minimal Android Auto app that lists and plays one playlist.
+2. Phase 2 video basics, plus the simple Home (Continue Watching / Next Up and library tiles).
+3. Phase 7 basic desktop build.
+4. Phase 3 music, with Phase 8 Android and Android Auto.
+5. Phase 5 books, with series.
+6. Phase 9 Fire TV.
+7. Everything else. No feature is dropped: SyncPlay, lyrics, sleep timer, playback speed, subtitle styling and search, audiobooks, comics, stats, the Python intro detector, and offline downloads all stay in scope.
+
+Phase 4 (Go companion) starts when a step first needs it, which is likely reading positions or series data in step 5.
+
 ## Phased plan (each phase ends with something that runs)
 
 ### Phase 0: Workspace and tooling
@@ -62,12 +76,17 @@
 - **Subtitle styling** for non-ASS subtitles (size, color, background, position), saved per user. ASS subtitles keep their own styling.
 - **External subtitle search and download** through the server's remote-subtitle API (needs the OpenSubtitles plugin).
 - Progress reporting (start, periodic updates, stop) so resume works. Skip intro/outro buttons driven by media segments.
+- **Default tracks:** English audio and subtitles; for anime, Japanese audio with English subtitles. Don't rely on the file's default flags.
+- **Subtitles from the first line:** request the subtitle track and fonts early, and show a loading state. Image-based subtitles (PGS) need a renderer besides JASSUB.
+- **Simple Home:** Continue Watching / Next Up plus library tiles. Play on a series starts the first unwatched episode.
 - **Auto-play the next episode** with an "Up next" countdown. **Skip credits** jumps straight to the next episode.
 - Done when: an episode with ASS subtitles plays, resumes where you stopped, offers skip intro, and skipping credits starts the next episode.
 
 ### Phase 3: Music
 
 - Persistent queue, gapless playback where possible, playlists (view and edit), play-all and shuffle for an artist, album view.
+- **Queue resume:** same playlist, shuffle order, and position after a restart, with no repeats. Must handle playlists of 4,500 songs.
+- **Volume leveling** between songs.
 - **Queue editing:** reorder, remove, play next, add to end, and clear.
 - **Lyrics:** synced lyrics that highlight the current line, with a fallback to plain text.
 - **Sleep timer:** a set number of minutes or end of track, applied to music, audiobooks and video alike.
@@ -85,6 +104,7 @@
 ### Phase 5: Books, comics, audiobooks
 
 - foliate-js reader for EPUB, MOBI, and AZW3; pdf.js for PDF; cover art.
+- **Series:** browse books by series in reading order. A book can belong to more than one series. The trusted series data is in LazyLibrarian, so the companion may have to supply it.
 - Reader settings: font, size, theme, and paged vs. scroll mode.
 - **Comics:** CBZ through foliate-js. CBR is a RAR archive and needs a separate decoder (a libarchive WASM build on web, or a Rust crate in Tauri). Check the current options before choosing. Add a comic view mode: fit width or height, two-page spreads, right-to-left for manga.
 - **Audiobooks:** reuse the Phase 3 audio engine, adding a chapter list, chapter skip, ±30 s jumps, speed control, and resume through the normal Jellyfin progress reporting.
@@ -94,7 +114,7 @@
 ### Phase 6: Cross-cutting user state
 
 - Mark watched/read/played, favorite, and unmark on every item type, from both list and detail views.
-- **Home rows:** Continue Watching, Next Up, Recently Added (per library), Continue Reading, Continue Listening, and Favorites.
+- **Home rows:** Continue Watching, Next Up, Recently Added (per library), Continue Reading, Continue Listening, and Favorites. Continue Watching / Next Up ships in Phase 2; the other rows are optional and off by default.
 - Done when: state set on web shows up in the official Jellyfin app, and the home rows update right after it changes.
 
 ### Phase 7: Tauri desktop (roadmap Rust Phase 2)
@@ -102,12 +122,15 @@
 - Wrap the web app in Tauri 2. Write Rust plugins for OS keyring token storage, MPRIS media controls, and an offline download manager (concurrent downloads, resume, checksums).
 - **Offline downloads** for video (at a chosen transcode quality), music (albums and playlists), books, comics and audiobooks. Show storage used and allow deleting downloads.
 - **Offline progress sync:** while offline, write progress, played and favorite changes to a local outbox. Replay it on reconnect, with the newest timestamp winning on conflicts. The web build gets a lighter offline mode later, or none.
-- Package as Flatpak or AppImage.
+- **When the server can't be reached,** the app opens to the downloaded items instead of an error. Streaming is always the default, and downloading is never required to play or read something.
+- If the WebView can't play 4K HEVC smoothly, use libmpv behind a Rust plugin.
+- Package as an RPM.
 - Done when: the desktop build plays video and music, downloaded items play with the network off, and progress made offline appears on the server after reconnecting.
 
 ### Phase 8: Android
 
-- Tauri Android build, a touch-friendly responsive layout, a background-audio notification, and downloads.
+- Tauri Android build, a touch-friendly responsive layout, a background-audio notification, and downloads (with the same offline behavior as Phase 7).
+- **Android Auto:** browse playlists, play, and resume the last queue when the car starts. Probably needs a native Kotlin media service (not verified).
 - Done when: a signed APK installs on your phone and music keeps playing with the screen locked.
 
 ### Phase 9: Fire TV
@@ -156,6 +179,9 @@
 | OS media controls (Media Session, MPRIS, Android notification)      | 3, 7, 8 |
 | Offline downloads plus offline progress sync                        | 7, 8    |
 | SyncPlay                                                            | 11      |
+| Android Auto                                                        | 8       |
+| Volume leveling, queue resume                                       | 3       |
+| Book series                                                         | 5       |
 
 ## Progress
 
